@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stopwatch</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #e0e5ec;
+      --text: #4a5568;
+      --text-sub: #9aa5b4;
+      --shadow-light: #ffffff;
+      --shadow-dark: #b8c2cc;
+      --accent: #6c8ebf;
+      --accent-stop: #c97b7b;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'SF Pro Display', 'Segoe UI', sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      user-select: none;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 40px;
+      padding: 56px 48px;
+      border-radius: 32px;
+      background: var(--bg);
+      box-shadow:
+        12px 12px 28px var(--shadow-dark),
+        -12px -12px 28px var(--shadow-light);
+    }
+
+    /* 시계 디스플레이 — 오목한 inset 효과 */
+    .time-wrap {
+      padding: 28px 48px;
+      border-radius: 20px;
+      background: var(--bg);
+      box-shadow:
+        inset 6px 6px 14px var(--shadow-dark),
+        inset -6px -6px 14px var(--shadow-light);
+    }
+
+    .time {
+      font-size: clamp(44px, 11vw, 88px);
+      font-weight: 300;
+      letter-spacing: 6px;
+      color: var(--text);
+    }
+
+    .time .ms {
+      font-size: 0.45em;
+      color: var(--text-sub);
+      letter-spacing: 2px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+    }
+
+    /* 기본 버튼 — 볼록한 효과 */
+    button {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      border: none;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        6px 6px 14px var(--shadow-dark),
+        -6px -6px 14px var(--shadow-light);
+      transition: box-shadow 0.15s, color 0.15s;
+      outline: none;
+    }
+
+    button:hover {
+      color: var(--accent);
+    }
+
+    /* 눌렸을 때 — inset으로 전환 */
+    button:active {
+      box-shadow:
+        inset 4px 4px 10px var(--shadow-dark),
+        inset -4px -4px 10px var(--shadow-light);
+    }
+
+    /* 메인 버튼 — 더 크고 강조 */
+    button#startStop {
+      width: 72px;
+      height: 72px;
+      font-size: 22px;
+      color: var(--accent);
+      box-shadow:
+        8px 8px 18px var(--shadow-dark),
+        -8px -8px 18px var(--shadow-light);
+    }
+
+    button#startStop:hover {
+      color: var(--accent);
+    }
+
+    button#startStop.running {
+      color: var(--accent-stop);
+    }
+
+    button#startStop.running:hover {
+      color: var(--accent-stop);
+    }
+
+    /* 랩 목록 컨테이너 */
+    .laps {
+      width: 300px;
+      max-height: 200px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 0 4px;
+    }
+
+    .laps::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .laps::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .laps::-webkit-scrollbar-thumb {
+      background: var(--shadow-dark);
+      border-radius: 2px;
+    }
+
+    .lap-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-radius: 12px;
+      margin-bottom: 6px;
+      font-size: 13px;
+      color: var(--text-sub);
+      background: var(--bg);
+      box-shadow:
+        4px 4px 10px var(--shadow-dark),
+        -4px -4px 10px var(--shadow-light);
+      animation: fadeIn 0.2s ease;
+    }
+
+    .lap-item:first-child {
+      color: var(--text);
+    }
+
+    .lap-item .lap-num {
+      color: var(--text-sub);
+      opacity: 0.6;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="time">
+      <span id="display">00:00</span><span class="ms">.<span id="ms">00</span></span>
+    </div>
+    <div class="controls">
+      <button id="lap" title="Lap">&#x2771;</button>
+      <button id="startStop" title="Start">&#x25B6;</button>
+      <button id="reset" title="Reset">&#x21BA;</button>
+    </div>
+    <div class="laps" id="laps"></div>
+  </div>
+
+  <script>
+    let startTime = 0;
+    let elapsed = 0;
+    let rafId = null;
+    let running = false;
+    let lapCount = 0;
+    let lastLapTime = 0;
+
+    const display = document.getElementById('display');
+    const msEl = document.getElementById('ms');
+    const startStopBtn = document.getElementById('startStop');
+    const lapBtn = document.getElementById('lap');
+    const resetBtn = document.getElementById('reset');
+    const lapsEl = document.getElementById('laps');
+
+    function format(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      const min = Math.floor(totalSec / 60);
+      const sec = totalSec % 60;
+      const cent = Math.floor((ms % 1000) / 10);
+      return {
+        main: `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`,
+        ms: String(cent).padStart(2, '0')
+      };
+    }
+
+    function tick() {
+      elapsed = Date.now() - startTime;
+      const f = format(elapsed);
+      display.textContent = f.main;
+      msEl.textContent = f.ms;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      startTime = Date.now() - elapsed;
+      running = true;
+      startStopBtn.innerHTML = '&#x23F8;';
+      startStopBtn.classList.add('running');
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function stop() {
+      running = false;
+      cancelAnimationFrame(rafId);
+      startStopBtn.innerHTML = '&#x25B6;';
+      startStopBtn.classList.remove('running');
+    }
+
+    startStopBtn.addEventListener('click', () => {
+      running ? stop() : start();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      stop();
+      elapsed = 0;
+      lapCount = 0;
+      lastLapTime = 0;
+      display.textContent = '00:00';
+      msEl.textContent = '00';
+      lapsEl.innerHTML = '';
+    });
+
+    lapBtn.addEventListener('click', () => {
+      if (!running && elapsed === 0) return;
+      lapCount++;
+      const lapTime = elapsed - lastLapTime;
+      lastLapTime = elapsed;
+
+      const item = document.createElement('div');
+      item.className = 'lap-item';
+      const f = format(lapTime);
+      const total = format(elapsed);
+      item.innerHTML = `<span class="lap-num">Lap ${String(lapCount).padStart(2, '0')}</span><span>${f.main}.${f.ms}</span><span>${total.main}.${total.ms}</span>`;
+
+      lapsEl.insertBefore(item, lapsEl.firstChild);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); startStopBtn.click(); }
+      if (e.code === 'KeyL') lapBtn.click();
+      if (e.code === 'KeyR') resetBtn.click();
+    });
+  </script>
+</body>
+</html>
